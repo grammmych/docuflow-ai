@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/documents/01a1c5ae-248b-7c7c-8c09-d26ebed3d513"
+  url: "{{baseUrl}}/api/documents/01a1cb7d-5164-7b33-8c93-985beb5551c8"
   auth: inherit
 
 settings:

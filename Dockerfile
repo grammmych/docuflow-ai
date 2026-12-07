@@ -7,12 +7,16 @@ RUN apt-get update \
     libpq-dev \
     libzip-dev \
     unzip \
+    librabbitmq-dev \
     && docker-php-ext-install \
     intl \
     pdo_pgsql \
     zip \
     opcache \
     && rm -rf /var/lib/apt/lists/*
+
+RUN pecl install amqp \
+    && docker-php-ext-enable amqp
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 

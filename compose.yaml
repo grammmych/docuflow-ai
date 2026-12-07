@@ -9,6 +9,7 @@ services:
       - ./app:/var/www/html    
     environment:
       DATABASE_URL: "postgresql://docuflow:${POSTGRES_PASSWORD}@postgres:5432/docuflow?serverVersion=17&charset=utf8"
+      MESSENGER_TRANSPORT_DSN: "amqp://docuflow:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/docuflow"
 
 
   nginx:
@@ -38,5 +39,17 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: docuflow
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the root .env file}
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
 volumes:
   postgres_data:
+  rabbitmq_data:

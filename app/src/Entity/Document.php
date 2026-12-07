@@ -6,6 +6,7 @@ use App\Repository\DocumentRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use App\Enum\DocumentStatus;
 
 #[ORM\Entity(repositoryClass: DocumentRepository::class)]
 #[ORM\Table(name: 'documents')]
@@ -15,7 +16,7 @@ class Document
     public function __construct()
     {
         $this->uuid = Uuid::v7();
-        $this->status = 'uploaded';
+        $this->status = DocumentStatus::UPLOADED;
         $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
 
@@ -34,8 +35,14 @@ class Document
     #[ORM\JoinColumn(name: 'owner_id', referencedColumnName: 'id', nullable: false)]
     private ?User $owner = null;
 
-    #[ORM\Column(length: 20)]
-    private ?string $status = null;
+    #[ORM\Column(type: 'string', length: 20, enumType: DocumentStatus::class)]
+    private DocumentStatus $status;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $processingStartedAt = null;
+
+    #[ORM\Column(type: UuidType::NAME, nullable: true)]
+    private ?Uuid $processingToken = null;
 
     #[ORM\Column]
     private ?\DateTimeImmutable $createdAt = null;
@@ -62,12 +69,12 @@ class Document
         return $this;
     }
 
-    public function getStatus(): ?string
+    public function getStatus(): DocumentStatus
     {
         return $this->status;
     }
 
-    public function setStatus(string $status): static
+    public function setStatus(DocumentStatus $status): static
     {
         $this->status = $status;
 
@@ -95,5 +102,63 @@ class Document
         $this->owner = $owner;
 
         return $this;
+    }
+
+    public function getProcessingStartedAt(): ?\DateTimeImmutable
+    {
+        return $this->processingStartedAt;
+    }
+
+    public function getProcessingToken(): ?Uuid
+    {
+        return $this->processingToken;
+    }
+
+    /**
+     * Start processing the document.
+     *
+     * @throws \DomainException if the document cannot be processed in its current state
+     */
+    public function startProcessing(): void
+    {
+        // Дозволити перехід лише зі статусу UPLOADED.
+        if ($this->getStatus() !== DocumentStatus::UPLOADED) {
+            throw new \DomainException('Document cannot be processed in its current state');
+        }
+
+        // Встановити статус PROCESSING.
+        $this->setStatus(DocumentStatus::PROCESSING);
+    }
+
+    /**
+     * Complete the processing of the document.
+     *
+     * @throws \DomainException if the document cannot be completed in its current state
+     */
+    public function completeProcessing(): void
+    {
+        // Дозволити перехід лише зі статусу PROCESSING.
+        if ($this->getStatus() !== DocumentStatus::PROCESSING) {
+            throw new \DomainException('Document cannot be completed in its current state');
+        }
+
+        // Встановити статус COMPLETED.
+        $this->setStatus(DocumentStatus::COMPLETED);
+    }
+
+    /**
+     * Fail the processing of the document.
+     *
+     * @throws \DomainException if the document cannot be failed in its current state
+     */
+    public function failProcessing(): void
+    {
+        // Дозволити перехід лише зі статусу PROCESSING.
+        if ($this->getStatus() !== DocumentStatus::PROCESSING) {
+            throw new \DomainException('Document processing cannot be marked as failed in its current state');
+        }
+
+        // Встановити статус FAILED.
+        $this->setStatus(DocumentStatus::FAILED);
     }
 }

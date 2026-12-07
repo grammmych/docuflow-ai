@@ -47,7 +47,7 @@ final class DocumentController extends AbstractController
             [
                 'uuid' => $document->getUuid(),
                 'filename' => $document->getFilename(),
-                'status' => $document->getStatus(),
+                'status' => $document->getStatus()->value,
                 'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
             ],
             Response::HTTP_CREATED
@@ -73,7 +73,7 @@ final class DocumentController extends AbstractController
             $result[] = [
                 'uuid' => $document->getUuid(),
                 'filename' => $document->getFilename(),
-                'status' => $document->getStatus(),
+                'status' => $document->getStatus()->value,
                 'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
             ];
         }
@@ -103,7 +103,7 @@ final class DocumentController extends AbstractController
         $result = [
             'uuid' => $document->getUuid(),
             'filename' => $document->getFilename(),
-            'status' => $document->getStatus(),
+            'status' => $document->getStatus()->value,
             'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
         ];
 
