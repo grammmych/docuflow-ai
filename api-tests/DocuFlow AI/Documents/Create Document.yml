@@ -8,13 +8,15 @@ http:
   url: "{{baseUrl}}/api/documents"
   headers:
     - name: Content-Type
-      value: application/json
+      value: multipart/form-data
   body:
-    type: json
-    data: |-
-      {
-        "filename": "test-bruno-20261203_1148.pdf"
-      }
+    type: multipart-form
+    data:
+      - name: file
+        type: file
+        value:
+          - /home/serhii/Documents/test_docs/test_01_simple_ua.pdf
+        contentType: application/pdf
   auth: inherit
 
 settings:

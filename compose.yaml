@@ -6,7 +6,8 @@ services:
       dockerfile: Dockerfile
     working_dir: /var/www/html
     volumes:
-      - ./app:/var/www/html    
+      - ./app:/var/www/html
+      - ./storage/documents:/var/www/storage/documents
     environment:
       DATABASE_URL: "postgresql://docuflow:${POSTGRES_PASSWORD}@postgres:5432/docuflow?serverVersion=17&charset=utf8"
       MESSENGER_TRANSPORT_DSN: "amqp://docuflow:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/docuflow"

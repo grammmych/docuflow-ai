@@ -2,7 +2,9 @@ name: Local
 variables:
   - name: baseUrl
     value: http://localhost:8080
-    description: ""
   - secret: true
     name: token
-    description: ""
+  - secret: true
+    name: userLogin
+  - secret: true
+    name: userPass

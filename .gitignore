@@ -23,3 +23,5 @@ Thumbs.db
 # Local files and uploads
 /app/var/uploads/
 /uploads/
+/storage/documents/*
+!/storage/documents/.gitkeep

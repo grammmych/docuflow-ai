@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 use App\Entity\User;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Response;
 use App\Repository\DocumentRepository;
 use App\Service\DocumentService;
@@ -21,15 +23,6 @@ final class DocumentController extends AbstractController
         Request $request,
         DocumentService $documentService
     ): JsonResponse {
-        $data = json_decode($request->getContent(), true);
-
-        if (!is_array($data) || !isset($data['filename']) || !is_string($data['filename']) || trim($data['filename']) === '') {
-            return $this->json(
-                ['error' => 'Valid filename is required'],
-                Response::HTTP_BAD_REQUEST
-            );
-        }
-
         $user = $this->getUser();
         if (!$user instanceof User) {
             return $this->json(
@@ -38,10 +31,41 @@ final class DocumentController extends AbstractController
             );
         }
 
-        $document = $documentService->create(
-            trim($data['filename']),
-            $user
+        $file = $request->files->get('file');
+        if (!$file instanceof UploadedFile) {
+            return $this->json(
+                ['error' => 'PDF file is required'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
+        if ($file->isValid() === false || $file->getMimeType() !== 'application/pdf' || $file->getSize() > (10 * 1024 * 1024)) {
+            return $this->json(
+                ['error' => 'Invalid PDF file'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
+        $uuid = Uuid::v7();
+        $filePath = '/var/www/storage/documents/' . $uuid->toRfc4122() . '.pdf';
+
+        $file->move(
+            "/var/www/storage/documents",
+            $uuid->toRfc4122() . ".pdf"
         );
+
+        try {
+            $document = $documentService->create(
+                $file->getClientOriginalName(),
+                $user,
+                $uuid
+            );
+        } catch (\Throwable $e) {
+            if (is_file($filePath)) {
+                unlink($filePath);
+            }
+            throw $e;
+        }
 
         return $this->json(
             [

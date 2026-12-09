@@ -12,10 +12,14 @@ use App\Enum\DocumentStatus;
 #[ORM\Table(name: 'documents')]
 class Document
 {
-
-    public function __construct()
+    /**
+     * Document constructor.
+     *
+     * @param Uuid|null $uuid
+     */
+    public function __construct(?Uuid $uuid = null)
     {
-        $this->uuid = Uuid::v7();
+        $this->uuid = $uuid ?? Uuid::v7();
         $this->status = DocumentStatus::UPLOADED;
         $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }

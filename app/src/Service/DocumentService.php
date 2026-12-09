@@ -8,6 +8,7 @@ use App\Entity\Document;
 use Doctrine\ORM\EntityManagerInterface;
 use App\Repository\DocumentRepository;
 use App\Entity\User;
+use Symfony\Component\Uid\Uuid;
 
 final class DocumentService
 {
@@ -16,9 +17,18 @@ final class DocumentService
         private readonly DocumentRepository $documentRepository,
     ) {}
 
-    public function create(string $filename, User $owner): Document
+    /**
+     * Create a new document.
+     *
+     * @param string $filename
+     * @param User $owner
+     * @param Uuid|null $uuid
+     *
+     * @return Document
+     */
+    public function create(string $filename, User $owner, ?Uuid $uuid = null): Document
     {
-        $document = new Document();
+        $document = new Document($uuid);
         $document->setFilename($filename);
         $document->setOwner($owner);
 

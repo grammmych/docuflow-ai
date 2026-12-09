@@ -13,9 +13,19 @@ http:
     type: json
     data: |-
       {
-        "email": "test@example.com",
-        "password": "testpass123"
+        "email": "{{userLogin}}",
+        "password": "{{userPass}}"
       }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+
+        if (res.getStatus() === 200 && body.token) {
+            bru.setEnvVar("token", body.token);
+        }
 
 settings:
   encodeUrl: true
