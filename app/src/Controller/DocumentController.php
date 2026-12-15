@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
@@ -15,13 +16,15 @@ use Symfony\Component\HttpFoundation\Response;
 use App\Repository\DocumentRepository;
 use App\Service\DocumentService;
 use App\Security\Voter\DocumentVoter;
+use App\Message\ProcessDocument;
 
 final class DocumentController extends AbstractController
 {
     #[Route('/api/documents', name: 'api_documents_create', methods: ['POST'])]
     public function create(
         Request $request,
-        DocumentService $documentService
+        DocumentService $documentService,
+        MessageBusInterface $messageBus
     ): JsonResponse {
         $user = $this->getUser();
         if (!$user instanceof User) {
@@ -66,6 +69,10 @@ final class DocumentController extends AbstractController
             }
             throw $e;
         }
+
+        $messageBus->dispatch(
+            new ProcessDocument((string) $document->getUuid())
+        );
 
         return $this->json(
             [
