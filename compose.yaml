@@ -12,6 +12,24 @@ services:
       DATABASE_URL: "postgresql://docuflow:${POSTGRES_PASSWORD}@postgres:5432/docuflow?serverVersion=17&charset=utf8"
       MESSENGER_TRANSPORT_DSN: "amqp://docuflow:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/docuflow"
 
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /var/www/html
+    command: php bin/console messenger:consume async --time-limit=3600 --memory-limit=128M
+    restart: unless-stopped
+    volumes:
+      - ./app:/var/www/html
+      - ./storage/documents:/var/www/storage/documents
+    environment:
+      DATABASE_URL: "postgresql://docuflow:${POSTGRES_PASSWORD}@postgres:5432/docuflow?serverVersion=17&charset=utf8"
+      MESSENGER_TRANSPORT_DSN: "amqp://docuflow:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/docuflow"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   nginx:
     image: nginx:stable-alpine
@@ -50,6 +68,12 @@ services:
       - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres_data:
