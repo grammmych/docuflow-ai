@@ -79,7 +79,7 @@ final class DocumentController extends AbstractController
                 'uuid' => $document->getUuid(),
                 'filename' => $document->getFilename(),
                 'status' => $document->getStatus()->value,
-                'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
+                'createdAt' => $document->getCreatedAt()?->setTimezone(new \DateTimeZone('Europe/Kyiv'))->format(\DateTimeInterface::ATOM),
             ],
             Response::HTTP_CREATED
         );
@@ -105,7 +105,7 @@ final class DocumentController extends AbstractController
                 'uuid' => $document->getUuid(),
                 'filename' => $document->getFilename(),
                 'status' => $document->getStatus()->value,
-                'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
+                'createdAt' => $document->getCreatedAt()?->setTimezone(new \DateTimeZone('Europe/Kyiv'))->format(\DateTimeInterface::ATOM),
             ];
         }
 
@@ -135,7 +135,7 @@ final class DocumentController extends AbstractController
             'uuid' => $document->getUuid(),
             'filename' => $document->getFilename(),
             'status' => $document->getStatus()->value,
-            'createdAt' => $document->getCreatedAt()?->format(\DateTimeInterface::ATOM),
+            'createdAt' => $document->getCreatedAt()?->setTimezone(new \DateTimeZone('Europe/Kyiv'))->format(\DateTimeInterface::ATOM),
         ];
 
         return $this->json($result);
