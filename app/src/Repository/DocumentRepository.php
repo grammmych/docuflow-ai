@@ -65,7 +65,8 @@ class DocumentRepository extends ServiceEntityRepository
      */
     public function tryCompleteProcessing(
         string $uuid,
-        Uuid $token
+        Uuid $token,
+        string $text
     ): bool {
         $conn = $this->getEntityManager()->getConnection();
         $sql = "
@@ -75,14 +76,41 @@ class DocumentRepository extends ServiceEntityRepository
                 AND status = :processing
                 AND processing_token = :token
         ";
-        $result = $conn->executeStatement($sql, [
-            'uuid' => $uuid,
-            'processing' => DocumentStatus::PROCESSING->value,
-            'completed' => DocumentStatus::COMPLETED->value,
-            'token' => $token->toRfc4122(),
-        ]);
 
-        return $result === 1;
+        $conn->beginTransaction();
+        try {
+            $result = $conn->executeStatement($sql, [
+                'uuid' => $uuid,
+                'processing' => DocumentStatus::PROCESSING->value,
+                'completed' => DocumentStatus::COMPLETED->value,
+                'token' => $token->toRfc4122(),
+            ]);
+            if ($result !== 1) {
+                $conn->rollBack();
+                return false;
+            }
+
+            $contentSql = "
+                INSERT INTO document_content (document_id, extracted_text)
+                SELECT id, :text
+                FROM documents
+                WHERE uuid = :uuid
+                ON CONFLICT (document_id)
+                DO UPDATE SET extracted_text = EXCLUDED.extracted_text
+            ";
+
+            $conn->executeStatement($contentSql, [
+                'uuid' => $uuid,
+                'text' => $text,
+            ]);
+
+            $conn->commit();
+        } catch (\Throwable $e) {
+            $conn->rollBack();
+            throw $e;
+        }
+
+        return true;
     }
 
     /**

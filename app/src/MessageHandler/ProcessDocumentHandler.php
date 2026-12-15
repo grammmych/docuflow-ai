@@ -9,6 +9,7 @@ use App\Message\ProcessDocument;
 use Psr\Log\LoggerInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use App\Service\PdfTextExtractor;
 
 #[AsMessageHandler]
 final class ProcessDocumentHandler
@@ -16,7 +17,8 @@ final class ProcessDocumentHandler
     public function __construct(
         private readonly LoggerInterface $logger,
         private readonly DocumentRepository $documentRepository,
-        private readonly EntityManagerInterface $entityManager
+        private readonly EntityManagerInterface $entityManager,
+        private readonly PdfTextExtractor $pdfTextExtractor
     ) {}
 
     /**
@@ -71,9 +73,17 @@ final class ProcessDocumentHandler
             return;
         }
 
+        $filePath = '/var/www/storage/documents/' . $document->getUuid() . '.pdf';
+        $text = $this->pdfTextExtractor->extract($filePath);
+        $this->logger->info('PDF text extracted', [
+            'uuid' => $document->getUuid(),
+            'length' => mb_strlen($text),
+        ]);
+
         $completed = $this->documentRepository->tryCompleteProcessing(
             $message->documentUuid,
-            $token
+            $token,
+            $text
         );
 
         if (!$completed) {
