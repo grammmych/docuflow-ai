@@ -8,6 +8,10 @@ RUN apt-get update \
     libzip-dev \
     unzip \
     librabbitmq-dev \
+    poppler-utils \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-ukr \
     && docker-php-ext-install \
     intl \
     pdo_pgsql \
