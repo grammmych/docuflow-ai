@@ -171,6 +171,29 @@ class DocumentRepository extends ServiceEntityRepository
         return $result === 1;
     }
 
+    public function tryPrepareForRetry(string $uuid): bool
+    {
+        $conn = $this->getEntityManager()->getConnection();
+
+        $sql = "
+            UPDATE documents
+            SET
+                status = :uploaded,
+                processing_started_at = NULL,
+                processing_token = NULL
+            WHERE uuid = :uuid
+                AND status = :failed
+        ";
+
+        $result = $conn->executeStatement($sql, [
+            'uuid' => $uuid,
+            'uploaded' => DocumentStatus::UPLOADED->value,
+            'failed' => DocumentStatus::FAILED->value,
+        ]);
+
+        return $result === 1;
+    }
+
     /**
      * @return string[] UUIDs of documents with expired processing time.
      */
