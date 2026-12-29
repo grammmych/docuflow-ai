@@ -17,6 +17,7 @@ RUN apt-get update \
     pdo_pgsql \
     zip \
     opcache \
+    pcntl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pecl install amqp \

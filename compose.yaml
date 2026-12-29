@@ -30,6 +30,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    stop_signal: SIGTERM
+    stop_grace_period: 2m
 
   nginx:
     image: nginx:stable-alpine
