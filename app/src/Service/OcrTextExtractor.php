@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Service;
 
 use Symfony\Component\Process\Process;
+use App\Contract\TextExtractorInterface;
+use App\Contract\PageOcrInterface;
 
-final class OcrTextExtractor
+final class OcrTextExtractor implements TextExtractorInterface, PageOcrInterface
 {
     public function extract(string $filePath): string
     {
@@ -16,7 +18,7 @@ final class OcrTextExtractor
 
         try {
             for ($page = 1; $page <= $pageCount; $page++) {
-                $pages[] = $this->extractPage(
+                $pages[] = $this->processPage(
                     $filePath,
                     $directory,
                     $page
@@ -24,6 +26,29 @@ final class OcrTextExtractor
             }
 
             return implode("\n\n", $pages);
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function extractPage(
+        string $filePath,
+        int $page
+    ): string {
+        if ($page < 1) {
+            throw new \InvalidArgumentException(
+                'Page number must be greater than zero.'
+            );
+        }
+
+        $directory = $this->createTemporaryDirectory();
+
+        try {
+            return $this->processPage(
+                $filePath,
+                $directory,
+                $page
+            );
         } finally {
             rmdir($directory);
         }
@@ -109,7 +134,7 @@ final class OcrTextExtractor
         return $pageCount;
     }
 
-    private function extractPage(
+    private function processPage(
         string $filePath,
         string $directory,
         int $page
