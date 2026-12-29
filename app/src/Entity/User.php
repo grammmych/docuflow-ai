@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Entity;
 
 use App\Repository\UserRepository;
@@ -102,8 +104,12 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function __serialize(): array
     {
         $data = (array) $this;
-        $data["\0" . self::class . "\0password"] = hash('crc32c', $this->password);
-        
+
+        if ($this->password !== null) {
+            $data["\0" . self::class . "\0password"] =
+                hash('crc32c', $this->password);
+        }
+
         return $data;
     }
 
