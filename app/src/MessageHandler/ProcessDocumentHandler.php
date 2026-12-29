@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 namespace App\MessageHandler;
+
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use App\Repository\DocumentRepository;
 use App\Enum\DocumentStatus;
 use App\Message\ProcessDocument;
+use App\Service\PdfTextExtractor;
+use App\Exception\DocumentProcessingException;
+use App\Service\DocumentStorage;
 use Psr\Log\LoggerInterface;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Component\Messenger\Attribute\AsMessageHandler;
-use App\Service\PdfTextExtractor;
 
 #[AsMessageHandler]
 final class ProcessDocumentHandler
@@ -18,7 +21,8 @@ final class ProcessDocumentHandler
         private readonly LoggerInterface $logger,
         private readonly DocumentRepository $documentRepository,
         private readonly EntityManagerInterface $entityManager,
-        private readonly PdfTextExtractor $pdfTextExtractor
+        private readonly PdfTextExtractor $pdfTextExtractor,
+        private readonly DocumentStorage $documentStorage,
     ) {}
 
     /**
@@ -57,7 +61,7 @@ final class ProcessDocumentHandler
                 ]);
                 return;
             }
-            
+
             if ($document->getStatus() === DocumentStatus::PROCESSING) {
                 $this->logger->info('Document is already in processing state', [
                     'uuid' => $message->documentUuid,
@@ -73,23 +77,65 @@ final class ProcessDocumentHandler
             return;
         }
 
-        $filePath = '/var/www/storage/documents/' . $document->getUuid() . '.pdf';
-        $text = $this->pdfTextExtractor->extract($filePath);
-        $this->logger->info('PDF text extracted', [
-            'uuid' => $document->getUuid(),
-            'length' => mb_strlen($text),
+        $this->logger->info('Document processing started', [
+            'uuid' => $message->documentUuid,
+            'tokenFingerprint' => substr(
+                hash('sha256', $token->toRfc4122()),
+                0,
+                12
+            ),
         ]);
 
-        $completed = $this->documentRepository->tryCompleteProcessing(
-            $message->documentUuid,
-            $token,
-            $text
-        );
+        try {
+            $filePath = $this->documentStorage->getPath(
+                $document->getUuid()
+            );
+
+            $text = $this->pdfTextExtractor->extract($filePath);
+
+            $this->logger->info('PDF text extracted', [
+                'uuid' => $message->documentUuid,
+                'length' => mb_strlen($text),
+            ]);
+
+            $completed = $this->documentRepository->tryCompleteProcessing(
+                $message->documentUuid,
+                $token,
+                $text
+            );
+        } catch (\Throwable $e) {
+            try {
+                $released = $this->documentRepository->tryReleaseProcessing(
+                    $message->documentUuid,
+                    $token
+                );
+
+                $this->logger->error('Document processing failed', [
+                    'uuid' => $message->documentUuid,
+                    'released' => $released,
+                    'exception' => $e,
+                ]);
+            } catch (\Throwable $releaseException) {
+                $this->logger->error('Failed to release document processing', [
+                    'uuid' => $message->documentUuid,
+                    'exception' => $releaseException,
+                ]);
+            }
+
+            throw new DocumentProcessingException(
+                processingToken: $token,
+                previous: $e
+            );
+        }
 
         if (!$completed) {
-            throw new \RuntimeException('Document processing could not be completed');
+            $this->logger->warning('Document processing ownership lost', [
+                'uuid' => $message->documentUuid,
+            ]);
+
+            return;
         }
-        
+
         $this->logger->info('Document processing completed', [
             'uuid' => $message->documentUuid,
         ]);

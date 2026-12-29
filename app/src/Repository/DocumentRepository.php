@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Repository;
 
 use App\Entity\Document;
@@ -71,7 +73,10 @@ class DocumentRepository extends ServiceEntityRepository
         $conn = $this->getEntityManager()->getConnection();
         $sql = "
             UPDATE documents
-            SET status = :completed
+            SET
+                status = :completed,
+                processing_started_at = NULL,
+                processing_token = NULL
             WHERE uuid = :uuid
                 AND status = :processing
                 AND processing_token = :token
@@ -111,6 +116,59 @@ class DocumentRepository extends ServiceEntityRepository
         }
 
         return true;
+    }
+
+    public function tryReleaseProcessing(
+        string $uuid,
+        Uuid $token
+    ): bool {
+        $conn = $this->getEntityManager()->getConnection();
+
+        $sql = "
+            UPDATE documents
+            SET
+                status = :uploaded,
+                processing_started_at = NULL
+            WHERE uuid = :uuid
+                AND status = :processing
+                AND processing_token = :token
+        ";
+
+        $result = $conn->executeStatement($sql, [
+            'uuid' => $uuid,
+            'uploaded' => DocumentStatus::UPLOADED->value,
+            'processing' => DocumentStatus::PROCESSING->value,
+            'token' => $token->toRfc4122(),
+        ]);
+
+        return $result === 1;
+    }
+
+    public function tryMarkAsFailed(
+        string $uuid,
+        Uuid $token
+    ): bool {
+        $conn = $this->getEntityManager()->getConnection();
+
+        $sql = "
+            UPDATE documents
+            SET
+                status = :failed,
+                processing_started_at = NULL,
+                processing_token = NULL
+            WHERE uuid = :uuid
+                AND status = :uploaded
+                AND processing_token = :token
+        ";
+
+        $result = $conn->executeStatement($sql, [
+            'uuid' => $uuid,
+            'uploaded' => DocumentStatus::UPLOADED->value,
+            'failed' => DocumentStatus::FAILED->value,
+            'token' => $token->toRfc4122(),
+        ]);
+
+        return $result === 1;
     }
 
     /**
