@@ -8,7 +8,7 @@ use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use App\Repository\DocumentRepository;
 use App\Enum\DocumentStatus;
 use App\Message\ProcessDocument;
-use App\Service\PdfTextExtractor;
+use App\Contract\TextExtractorInterface;
 use App\Exception\DocumentProcessingException;
 use App\Service\DocumentStorage;
 use Psr\Log\LoggerInterface;
@@ -21,7 +21,7 @@ final class ProcessDocumentHandler
         private readonly LoggerInterface $logger,
         private readonly DocumentRepository $documentRepository,
         private readonly EntityManagerInterface $entityManager,
-        private readonly PdfTextExtractor $pdfTextExtractor,
+        private readonly TextExtractorInterface $textExtractor,
         private readonly DocumentStorage $documentStorage,
     ) {}
 
@@ -91,10 +91,11 @@ final class ProcessDocumentHandler
                 $document->getUuid()
             );
 
-            $text = $this->pdfTextExtractor->extract($filePath);
+            $text = $this->textExtractor->extract($filePath);
 
-            $this->logger->info('PDF text extracted', [
+            $this->logger->info('Document text extracted', [
                 'uuid' => $message->documentUuid,
+                'extractor' => $this->textExtractor::class,
                 'length' => mb_strlen($text),
             ]);
 
