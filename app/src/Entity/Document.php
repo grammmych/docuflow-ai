@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Entity;
 
 use App\Repository\DocumentRepository;
@@ -12,6 +14,8 @@ use App\Enum\DocumentStatus;
 #[ORM\Table(name: 'documents')]
 class Document
 {
+    public const int MAX_FILENAME_LENGTH = 255;
+
     /**
      * Document constructor.
      *
@@ -32,7 +36,7 @@ class Document
     #[ORM\Column(type: UuidType::NAME, unique: true)]
     private Uuid $uuid;
 
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(length: self::MAX_FILENAME_LENGTH)]
     private ?string $filename = null;
 
     #[ORM\ManyToOne(targetEntity: User::class)]

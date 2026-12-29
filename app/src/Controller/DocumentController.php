@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Repository\DocumentRepository;
+use App\Service\DocumentService;
+use App\Security\Voter\DocumentVoter;
+use App\Message\ProcessDocument;
+use App\Service\DocumentStorage;
+use App\Entity\User;
+use App\Entity\Document;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
-use App\Entity\User;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Response;
-use App\Repository\DocumentRepository;
-use App\Service\DocumentService;
-use App\Security\Voter\DocumentVoter;
-use App\Message\ProcessDocument;
+use Psr\Log\LoggerInterface;
 
 final class DocumentController extends AbstractController
 {
@@ -24,7 +27,9 @@ final class DocumentController extends AbstractController
     public function create(
         Request $request,
         DocumentService $documentService,
-        MessageBusInterface $messageBus
+        DocumentStorage $documentStorage,
+        MessageBusInterface $messageBus,
+        LoggerInterface $logger,
     ): JsonResponse {
         $user = $this->getUser();
         if (!$user instanceof User) {
@@ -49,24 +54,39 @@ final class DocumentController extends AbstractController
             );
         }
 
-        $uuid = Uuid::v7();
-        $filePath = '/var/www/storage/documents/' . $uuid->toRfc4122() . '.pdf';
+        $filename = $file->getClientOriginalName();
 
-        $file->move(
-            "/var/www/storage/documents",
-            $uuid->toRfc4122() . ".pdf"
-        );
+        if (
+            !mb_check_encoding($filename, 'UTF-8')
+            || trim($filename) === ''
+            || mb_strlen($filename, 'UTF-8') > Document::MAX_FILENAME_LENGTH
+        ) {
+            return $this->json(
+                ['error' => 'Invalid document filename'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
+        $uuid = Uuid::v7();
+
+        $documentStorage->store($file, $uuid);
 
         try {
             $document = $documentService->create(
-                $file->getClientOriginalName(),
+                $filename,
                 $user,
                 $uuid
             );
         } catch (\Throwable $e) {
-            if (is_file($filePath)) {
-                unlink($filePath);
+            try {
+                $documentStorage->delete($uuid);
+            } catch (\Throwable $cleanupException) {
+                $logger->error('Failed to delete document after creation failure', [
+                    'uuid' => $uuid->toRfc4122(),
+                    'exception' => $cleanupException,
+                ]);
             }
+
             throw $e;
         }
 
