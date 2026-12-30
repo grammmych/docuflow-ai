@@ -5,7 +5,7 @@ HOST_GID := $(shell id -g)
 APP_EXEC := docker compose exec --user $(HOST_UID):$(HOST_GID)
 COMPOSER_HOME_DIR := /tmp/composer
 
-.PHONY: up down stop restart build ps logs worker-logs worker-restart lint bash composer console
+.PHONY: up down stop restart build ps logs worker-logs worker-restart lint bash composer console test
 
 # Docker
 up:
@@ -46,6 +46,10 @@ console:
 
 lint:
 	$(APP_EXEC) app php bin/console lint:container
+
+# Testing
+test:
+	$(APP_EXEC) app php bin/phpunit $(ARGS)
 
 # Shell
 bash:
