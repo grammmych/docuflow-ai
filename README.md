@@ -1,154 +1,188 @@
 # DocuFlow AI
 
-A REST API for document management and, eventually, asynchronous AI-powered document processing. Built as a hands-on PHP backend engineering project.
+DocuFlow AI is a Symfony REST API for uploading PDFs and extracting text in the background. It reads embedded text first and falls back to OCR for scans. Users can track their own documents by UUID while a worker processes the files.
 
-> **Status:** Work in progress. User registration and document metadata endpoints are implemented. JWT authentication, ownership enforcement, file uploads, message queues, and AI processing are not implemented yet.
+**Project status** — PDF extraction and OCR are implemented. AI analysis is planned. This is a backend engineering project with a local development setup.
 
-## Tech Stack
+## Architecture
 
-**Implemented**
+```mermaid
+flowchart TD
+    Client["Client"] -->|HTTP| API["Nginx + Symfony API"]
+    API -->|Save PDF| Files["Shared document storage"]
+    API -->|Save metadata and owner| DB[("PostgreSQL")]
+    API -->|Dispatch document UUID| Queue["RabbitMQ"]
+    Queue --> Worker["Symfony Messenger worker"]
+    Worker -->|Claim document| DB
+    Files -->|Read PDF| Worker
+    Worker --> Parser["Smalot PDF parser"]
+    Parser --> Check{"Usable text?"}
+    Check -->|Yes| Save["Save text and complete document"]
+    Check -->|No| OCR["Poppler + Tesseract"]
+    OCR --> Save
+    Save --> DB
+```
 
-- PHP 8.4 and Symfony 7.4 LTS
-- PostgreSQL 17, Doctrine ORM, Doctrine Migrations
-- Symfony Security (user model and password hashing), Validator, UID (UUID v7)
-- Nginx, PHP-FPM, Docker Compose, Composer
-- Bruno API collection
+The diagram shows the successful processing path. A successful upload returns **HTTP 201** with a UUID. Text extraction runs separately, so the client can poll the document endpoint without keeping the upload request open.
 
-**Planned**
+### PDF processing
 
-- JWT authentication and per-user document access
-- RabbitMQ and Symfony Messenger workers
-- PDF uploads, text extraction, AI-powered analysis
-- PHPUnit tests, OpenAPI documentation, CI, structured logging
+1. The API validates the uploaded PDF, stores it under its UUID in `storage/documents/` and associates it with the authenticated user.
+2. The worker claims the document and reads the file from the shared volume. `PdfTextExtractor` uses `smalot/pdfparser` to read embedded text.
+3. When the parser output is insufficient, `OcrTextExtractor` uses Poppler to count and render pages. Tesseract recognizes Ukrainian and English text. Symfony Process runs the external commands with timeouts.
+4. The worker saves extracted text in `document_content` and marks the document as completed in one PostgreSQL transaction.
 
-## Implemented Features
+The normal status sequence is `uploaded` → `processing` → `completed`. The application also supports `failed`. A completed document can still contain OCR mistakes. Tables and mixed text/image PDFs deserve manual checks.
 
-- User registration with email normalization, request validation, password hashing, and duplicate-email handling
-- Document metadata stored in PostgreSQL
-- Public UUID v7 document identifiers (internal numeric IDs are not exposed in document responses)
-- Required document-to-user relationship at the database level
-- Health-check endpoint
+### Engineering decisions
 
-**Known limitation:** Document creation is temporarily unavailable: the database now requires `documents.owner_id`, but the existing creation flow does not assign the authenticated user yet. Document endpoints are not yet protected by JWT or scoped to the current user. Do not deploy this API as a multi-user production service in its current state.
+- **Ownership checks.** Queries restrict the list to the signed-in user. A Symfony voter checks individual documents. Both a missing UUID and another user's document return HTTP 404.
+- **Concurrent delivery.** PostgreSQL coordinates claims. A processing token identifies the active attempt so an older worker cannot overwrite a newer result after recovery.
+- **Recovery.** A claim becomes eligible for recovery after 15 minutes. Messenger retries transient failures with backoff and has a separate failure transport. Recovering a stale claim and retrying a failed message are separate operations.
+- **Worker lifecycle.** The worker supports graceful shutdown. Allow enough time for the current job to finish when stopping the container.
 
-## Getting Started (Development)
+## Tech stack
 
-### Prerequisites
+| Layer | Components |
+| --- | --- |
+| HTTP and application | Nginx, PHP 8.4 FPM, Symfony 7.4 LTS |
+| Authentication | Symfony Security, LexikJWTAuthenticationBundle |
+| Persistence | PostgreSQL 17, Doctrine ORM and Migrations, UUID v7 |
+| Background processing | Symfony Messenger, RabbitMQ, Monolog |
+| Text extraction | Smalot/PdfParser, Symfony Process, Poppler, Tesseract OCR |
+| Development | Docker Compose, Composer, Bruno |
 
-- Docker Engine with the Docker Compose plugin **or** Docker Desktop with Compose
-- Git
+## Local development
 
-PHP and Composer do not need to be installed on the host.
+Install Git and Docker Engine with the Compose plugin or Docker Desktop. PHP, Composer and the OCR tools run inside the containers.
 
-### 1. Clone the repository
+### 1. Clone and configure
 
 ```bash
 git clone https://github.com/grammmych/docuflow-ai.git
 cd docuflow-ai
+mkdir -p storage/documents
 ```
 
-### 2. Configure the database password
-
-Create a `.env` file **in the repository root** (next to `compose.yaml`):
+Create `.env` next to `compose.yaml`. Replace both placeholders with distinct, URL-safe local passwords because Compose embeds them in connection URLs.
 
 ```dotenv
-POSTGRES_PASSWORD=replace_with_a_local_password
+POSTGRES_PASSWORD=replace_with_local_database_password
+RABBITMQ_PASSWORD=replace_with_local_broker_password
 ```
 
-The password is used by Docker Compose for the PostgreSQL container and the Symfony `DATABASE_URL` environment variable. Do **not** commit the real `.env` file.
+Symfony reads JWT settings from the application environment under `app/`. For a fresh setup, set a local passphrase in `app/.env.local` before generating keys. Keep any existing key pair and its matching passphrase together.
 
-> Note: This password initializes the PostgreSQL user when the database volume is first created. Changing `.env` later does not automatically update the password in an existing PostgreSQL volume.
-
-### 3. Build and start services
-
-```bash
-docker compose up -d --build
+```dotenv
+JWT_SECRET_KEY=%kernel.project_dir%/config/jwt/private.pem
+JWT_PUBLIC_KEY=%kernel.project_dir%/config/jwt/public.pem
+JWT_PASSPHRASE=replace_with_local_key_passphrase
 ```
 
-### 4. Install PHP dependencies
+Keep local secrets and private keys out of Git. Changing the root `.env` does not rotate credentials already initialized in persistent volumes.
+
+### 2. Install dependencies and initialize the database
+
+Start the application and its dependencies first so the worker has a complete installation when it starts.
 
 ```bash
+docker compose up -d --build --wait postgres rabbitmq app
 docker compose exec app composer install
-```
-
-The source directory `./app` is bind-mounted into the PHP container. The development Dockerfile includes PHP extensions and Composer, but does **not** install project dependencies during the image build.
-
-### 5. Apply database migrations
-
-```bash
-docker compose exec app php bin/console doctrine:migrations:migrate
-```
-
-Verify the schema:
-
-```bash
+docker compose exec app php bin/console lexik:jwt:generate-keypair --skip-if-exists
+docker compose exec app php bin/console doctrine:migrations:migrate --no-interaction
 docker compose exec app php bin/console doctrine:schema:validate
+docker compose up -d --build nginx worker
+docker compose ps
 ```
 
-### 6. Check the API
+The PHP-FPM process must be able to write to `./storage/documents` and the worker must be able to read it. Both containers mount it at `/var/www/storage/documents`.
+
+### 3. Check the services
 
 ```bash
-curl http://localhost:8080/api/health
+curl -fsS http://localhost:8080/api/health
 ```
-
-Expected response:
 
 ```json
-{
-  "status": "ok",
-  "application": "DocuFlow AI"
-}
+{"status":"ok","application":"DocuFlow AI"}
 ```
 
-The HTTP API is available at `http://localhost:8080`. PostgreSQL is mapped to `127.0.0.1:5432` on the host; its data persists in the `postgres_data` Docker volume.
+This checks the HTTP application. Verify the queue and worker with a PDF upload below. PostgreSQL listens on `127.0.0.1:5432`. The [RabbitMQ management UI](http://127.0.0.1:15672) uses the account `docuflow` and the configured broker password.
 
-## API Endpoints
+## REST API
 
-| Method | Endpoint | Status | Description |
+| Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | Working | Application health check |
-| `POST` | `/api/auth/register` | Working | Register a user with an email and password |
-| `GET` | `/api/documents` | Implemented, unprotected | List document metadata |
-| `GET` | `/api/documents/{uuid}` | Implemented, unprotected | Find a document by its public UUID v7 |
-| `POST` | `/api/documents` | Temporarily unavailable | Create document metadata; awaits authenticated ownership assignment |
+| GET | `/api/health` | Public | Check the HTTP application |
+| POST | `/api/auth/register` | Public | Register with email and password |
+| POST | `/api/auth/login` | Public | Obtain a JWT |
+| GET | `/api/users/me` | Bearer token | Get the current user |
+| POST | `/api/documents` | Bearer token | Upload a PDF in the multipart field `file` |
+| GET | `/api/documents` | Bearer token | List the current user's documents |
+| GET | `/api/documents/{uuid}` | Bearer token | Read document metadata and processing status |
 
-Example registration request:
+### Try an upload
+
+Run these examples in the same shell. Use a new local test account for registration. If the account exists, go straight to login.
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"test@example.com","password":"ExamplePassword123!"}'
+BASE_URL=http://localhost:8080/api
+CREDENTIALS='{"email":"test@example.com","password":"ExamplePassword123!"}'
+
+curl -i "$BASE_URL/auth/register" \
+  -H 'Content-Type: application/json' -d "$CREDENTIALS"
+
+curl -sS "$BASE_URL/auth/login" \
+  -H 'Content-Type: application/json' -d "$CREDENTIALS"
 ```
 
-A successful registration returns HTTP `201`:
+Registration returns HTTP 201 on success, 422 for validation errors and 409 for a duplicate email. Copy the login response's `token` value below and point curl at a local PDF. The controller accepts a PDF up to 10 MiB. Nginx and PHP may enforce lower limits.
 
-```json
-{
-  "message": "User registered successfully"
-}
+```bash
+TOKEN='paste-token-here'
+curl -i "$BASE_URL/documents" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@./sample.pdf;type=application/pdf'
 ```
 
-Validation errors return HTTP `422`; an already registered email returns HTTP `409`.
+Copy the returned `uuid` and repeat the first request to follow processing.
 
-## API Testing with Bruno
+```bash
+UUID='paste-document-uuid-here'
+curl -sS "$BASE_URL/documents/$UUID" -H "Authorization: Bearer $TOKEN"
+curl -sS "$BASE_URL/documents" -H "Authorization: Bearer $TOKEN"
+```
 
-The Bruno collection is located in `api-tests/DocuFlow AI/`. Open it in Bruno, select the `Local` environment, and use `http://localhost:8080` as the base URL.
+## Verification and troubleshooting
 
-## Development Roadmap
+Open `api-tests/DocuFlow AI/` in Bruno and select the `Local` environment. Use `http://localhost:8080` as the base URL.
 
-- [x] Docker development environment and Symfony 7.4
-- [x] PostgreSQL, Doctrine ORM, migrations
-- [x] Document metadata endpoints and UUID v7
-- [x] User entity, registration endpoint, password hashing, input validation
-- [x] Required document-owner foreign key
-- [ ] JWT login and authentication
-- [ ] Authorization and per-user document isolation
-- [ ] Restore document creation with authenticated ownership
-- [ ] File uploads and PDF text extraction
-- [ ] RabbitMQ, Symfony Messenger, background workers and retries
+| Manual check | Expected result |
+| --- | --- |
+| Upload a searchable PDF | Processing completes and the stored text contains a known phrase |
+| Upload a multi-page scan | Recognized text contains distinctive words from each page in order |
+| Request a document as another user | HTTP 404 |
+| List documents without a token | HTTP 401 |
+
+For extraction checks, inspect `document_content` locally. The status endpoint alone cannot establish text quality.
+
+If processing stalls, inspect the worker logs and available application commands first.
+
+```bash
+docker compose logs --tail=100 worker
+docker compose exec app php bin/console list app
+docker compose exec app php bin/console app:recover-documents --help
+```
+
+After investigating the interruption, run `docker compose exec app php bin/console app:recover-documents` to redispatch stale processing jobs. For failed documents, inspect the cause and use the manual retry preparation command listed by the application before redispatching.
+
+## Roadmap
+
+- [x] JWT authentication, owner-scoped document access and PDF uploads
+- [x] RabbitMQ processing, retries and stale job recovery
+- [x] Hybrid PDF extraction and Ukrainian/English OCR
+- [ ] PHPUnit unit, integration and API tests
 - [ ] AI summarization, classification and structured extraction
-- [ ] PHPUnit tests, OpenAPI, CI and production hardening
-
-## Notes
-
-This is a learning project, not a production-ready service. The development Compose setup uses source-code bind mounts and local credentials; production deployment will require a separate configuration, stronger security controls, and automated tests.
+- [ ] Incremental Clean Architecture and DDD refactoring with PHPStan
+- [ ] React client
+- [ ] OpenAPI documentation, CI and production hardening
