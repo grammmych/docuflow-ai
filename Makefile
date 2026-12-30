@@ -1,4 +1,11 @@
-.PHONY: up down stop restart build ps logs worker-logs worker-restart lint bash
+# Docker CLI
+HOST_UID := $(shell id -u)
+HOST_GID := $(shell id -g)
+
+APP_EXEC := docker compose exec --user $(HOST_UID):$(HOST_GID)
+COMPOSER_HOME_DIR := /tmp/composer
+
+.PHONY: up down stop restart build ps logs worker-logs worker-restart lint bash composer console
 
 # Docker
 up:
@@ -29,9 +36,16 @@ worker-logs:
 worker-restart:
 	docker compose restart worker
 
+# Composer
+composer:
+	$(APP_EXEC) -e COMPOSER_HOME=$(COMPOSER_HOME_DIR) app composer $(ARGS)
+
 # Symfony
+console:
+	$(APP_EXEC) app php bin/console $(ARGS)
+
 lint:
-	docker compose exec app php bin/console lint:container
+	$(APP_EXEC) app php bin/console lint:container
 
 # Shell
 bash:
